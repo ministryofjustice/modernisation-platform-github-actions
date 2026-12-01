@@ -19,7 +19,7 @@ jobs:
           persist-credentials: true
 
       - name: Run Format Code Action
-        uses: ministryofjustice/modernisation-platform-github-actions/format-code@75a43f2d01e325fede1d7ab3d9bc7cc507fdb33d # v6.5.0
+        uses: ministryofjustice/modernisation-platform-github-actions/format-code@e871a076bef153a7d88291992f745cff81b54443 # v6.5.1
         with:
           ignore_files: "README.md"
 
