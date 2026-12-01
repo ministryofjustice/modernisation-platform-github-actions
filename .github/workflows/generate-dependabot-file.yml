@@ -21,7 +21,7 @@ defaults:
 jobs:
 
   fetch-secrets:
-    uses: ministryofjustice/modernisation-platform-github-actions/.github/workflows/aws-secrets-management.yml@75a43f2d01e325fede1d7ab3d9bc7cc507fdb33d # v6.5.0
+    uses: ministryofjustice/modernisation-platform-github-actions/.github/workflows/aws-secrets-management.yml@e871a076bef153a7d88291992f745cff81b54443 # v6.5.1
     secrets:
       MODERNISATION_PLATFORM_ACCOUNT_NUMBER: ${{ secrets.MODERNISATION_PLATFORM_ACCOUNT_NUMBER }}
       PASSPHRASE: ${{ secrets.PASSPHRASE }}
@@ -39,7 +39,7 @@ jobs:
         with:
           persist-credentials: true
       - name: Decrypt Secrets
-        uses: ministryofjustice/modernisation-platform-github-actions/decrypt-secrets@75a43f2d01e325fede1d7ab3d9bc7cc507fdb33d # v6.5.0
+        uses: ministryofjustice/modernisation-platform-github-actions/decrypt-secrets@e871a076bef153a7d88291992f745cff81b54443 # v6.5.1
         with:
           slack_webhook_url: ${{ needs.fetch-secrets.outputs.slack_webhook_url}}
           PASSPHRASE: ${{ secrets.PASSPHRASE }}
