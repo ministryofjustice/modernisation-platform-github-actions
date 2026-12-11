@@ -39,13 +39,11 @@ GitHub Actions when the checkout has full history. This workflow already uses `f
 does not currently enable the setting. See MegaLinter's [Betterleaks PR scanning documentation](https://megalinter.io/10/descriptors/repository_betterleaks/#scan-only-pull-request-commits)
 for details.
 
-Trivy is deliberately not part of the baseline. Grype covers dependency vulnerabilities and Checkov
-covers IaC misconfiguration.
 
 ### Why MegaLinter rather than Super-Linter
 
 Super-Linter is another option: current versions run checks in parallel, include security-focused
-tools such as Checkov, Trivy, Gitleaks and zizmor, and can post pull request summary comments. This
+tools such as Checkov, Gitleaks and zizmor, and can post pull request summary comments. This
 workflow uses MegaLinter's SARIF reporter, which aggregates results from SARIF-capable linters, and
 its integration with the `signed-commit` action for formatter fixes. Super-Linter is MIT-licensed;
 MegaLinter is AGPL-3.0.
