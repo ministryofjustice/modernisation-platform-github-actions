@@ -142,6 +142,7 @@ jobs:
 | `megalinter_config`                      | `""`            | Path to a repository specific `.mega-linter.yml`.                                                  |
 | `checkov_arguments`                      | `""`            | Additional Checkov CLI arguments.                                                                  |
 | `tflint_arguments`                       | `""`            | Additional tflint CLI arguments.                                                                   |
+| `terraform_workspace`                    | `""`            | Terraform workspace for tools in the MegaLinter container; empty uses the default.                 |
 | `action_actionlint_filter_regex_exclude` | `""`            | Regex of paths to exclude from Actionlint.                                                         |
 | `apply_fixes`                            | `true`          | Apply safe formatter fixes on pull requests and scheduled runs.                                    |
 | `enable_dependency_review`               | `true`          | Run dependency review on pull requests.                                                            |
