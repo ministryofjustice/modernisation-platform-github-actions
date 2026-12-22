@@ -26,6 +26,18 @@ available as an artifact. These checks resume automatically once code security i
 Unexpected availability-check errors fail the check rather than being treated as disabled security.
 Dependency review also requires the dependency graph to be enabled.
 
+### Container image scanning
+
+Set `enable_container_scan: true` to build the repository's Dockerfile and scan the resulting
+image with Grype on pull requests. The scan reports fixable vulnerabilities and fails for CVSS
+scores of 7.0 or higher, independently of the repository Grype scan. Findings without a CVSS
+score are reported as a warning but do not count towards this threshold.
+
+The workflow writes a job summary, updates a pull request comment for same-repository pull
+requests and archives the SARIF report and summary as `container-scan-report`. It also uploads
+SARIF to GitHub code scanning when available. A disabled or failed availability check does not
+prevent the image scan or findings-based failure.
+
 On pull requests, most file-based MegaLinter checks run against files changed by the pull request.
 Checkov uses per-file mode so pull requests without IaC changes do not fail. Betterleaks is an
 exception: it runs in project mode, and `VALIDATE_ALL_CODEBASE: false` does not limit it to changed
@@ -155,6 +167,7 @@ jobs:
 | `dependency_review_fail_on_severity`     | `high`          | `low`, `moderate`, `high` or `critical`.                                                           |
 | `codeql_languages`                       | `""`            | JSON array of languages, e.g. `'["go","python"]'`. Overrides auto-detection.                       |
 | `enable_codeql`                          | `true`          | Run CodeQL against the detected languages.                                                         |
+| `enable_container_scan`                  | `false`         | Build and scan the Dockerfile image on pull requests.                                              |
 | `enable_harden_runner`                   | `true`          | Run harden-runner in audit mode on public repositories.                                            |
 | `runs_on`                                | `ubuntu-latest` | Runner label.                                                                                      |
 | `free_disk_space`                        | `false`         | Remove unused runner toolchains before MegaLinter to provide more disk space.                      |
@@ -165,7 +178,7 @@ The caller must grant the permissions the workflow needs, as reusable workflows 
 narrow what the caller has:
 
 - `contents: write` — checkout and commit formatting fixes (`contents: read` is enough with `apply_fixes: false`)
-- `actions: read` — CodeQL analysis metadata
+- `actions: read` — CodeQL analysis and container SARIF upload metadata
 - `issues: write` — MegaLinter pull request fix comments
 - `security-events: write` — code-security availability check, CodeQL and SARIF upload
-- `pull-requests: write` — dependency review PR summary
+- `pull-requests: write` — dependency review and container-scan PR summaries
