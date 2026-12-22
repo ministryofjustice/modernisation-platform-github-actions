@@ -77,6 +77,11 @@ name: Reusable Code Quality
         required: false
         type: boolean
         default: true
+      enable_container_scan:
+        description: "Build and scan the Dockerfile image on pull requests."
+        required: false
+        type: boolean
+        default: false
       enable_harden_runner:
         description: "Run step-security/harden-runner in audit mode on public repositories."
         required: false
@@ -427,6 +432,163 @@ jobs:
           github_token: ${{ github.token }}
           pr_title: "Code Quality workflow formatting fixes"
           pr_body: "Automatic formatting fixes applied by the Modernisation Platform Code Quality workflow."
+
+  container-scan:
+    name: Container Scan
+    needs: code-security
+    if: ${{ !cancelled() && inputs.enable_container_scan && github.event_name == 'pull_request' }}
+    runs-on: ${{ inputs.runs_on }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      security-events: write
+    steps:
+      - name: Harden Runner
+        if: ${{ inputs.enable_harden_runner && github.event.repository.private == false }}
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build container image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ github.sha }}
+
+      - name: Scan container image
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: ${{ github.sha }}
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: false
+          output-format: sarif
+          output-file: container-scan.sarif
+
+      - name: Summarise container scan
+        id: container-results
+        shell: bash
+        run: |
+          jq -e '
+            if (.runs | type) != "array" or (.runs | length) != 1
+              or (.runs[0].tool.driver | type) != "object"
+              or (.runs[0].results | type) != "array"
+              or ((.runs[0].tool.driver.rules | type) != "array"
+                  and (.runs[0].tool.driver.rules != null or .runs[0].results != []))
+            then error("Invalid container scan SARIF")
+            else .runs[0] end
+            | . as $run
+            | reduce ($run.tool.driver.rules // [])[] as $rule ({};
+                .[$rule.id] = {
+                  score: ($rule.properties["security-severity"] | if . == null then null else tonumber end),
+                  fix: ($rule.help.text // "" | split("\n") | map(select(startswith("Fix Version: "))) | first // "" | ltrimstr("Fix Version: "))
+                })
+            | . as $rules
+            | [$run.results[] | ($rules[.ruleId] // error("Missing SARIF rule for result")) as $rule | {
+                id: .ruleId,
+                message: .message.text,
+                score: ($rule.score // null),
+                fix: ($rule.fix // "")
+              }] as $findings
+            | {
+                high: ([$findings[] | select(.score != null and .score >= 7 and .score < 9)] | length),
+                critical: ([$findings[] | select(.score != null and .score >= 9)] | length),
+                unscored: ([$findings[] | select(.score == null)] | length),
+                findings: [$findings[] | select(.score != null and .score >= 7)]
+              }
+          ' container-scan.sarif > container-scan-results.json
+
+          high=$(jq -r '.high' container-scan-results.json)
+          critical=$(jq -r '.critical' container-scan-results.json)
+          unscored=$(jq -r '.unscored' container-scan-results.json)
+          if (( unscored > 0 )); then
+            echo "::warning::${unscored} container findings lack a CVSS score and are not included in the high/critical threshold."
+          fi
+          jq -r '
+            "# Container Scan Summary\n\n" +
+            (if .high == 0 and .critical == 0 then
+              "No fixable vulnerabilities with a high or critical CVSS score found.\n"
+            else
+              "\(.critical) critical, \(.high) high.\n\n## Detailed Findings\n\n" +
+              ([.findings[] |
+                (.id | (capture("^(?<advisory>CVE-[0-9]{4}-[0-9]+|GHSA-[a-zA-Z0-9]+-[a-zA-Z0-9]+-[a-zA-Z0-9]+)")? // {}) | .advisory // "") as $advisory |
+                (if ($advisory | startswith("CVE-")) then "[\($advisory)](https://nvd.nist.gov/vuln/detail/\($advisory))"
+                 elif ($advisory | startswith("GHSA-")) then "[\($advisory)](https://github.com/advisories/\($advisory))"
+                 else "`\(.id)`" end) as $name |
+                "- **\(if .score >= 9 then "Critical" else "High" end)** \($name): \(.message | gsub("[\r\n]+"; " "))" +
+                (if .fix != "" then " (fixed in \(.fix))" else "" end)
+              ] | join("\n")) + "\n"
+            end) +
+            (if .unscored > 0 then
+              "\nWarning: \(.unscored) findings have no CVSS score and are not included in the threshold.\n"
+            else "" end)
+          ' container-scan-results.json > container-scan-summary.md
+          if (( high + critical > 0 )); then
+            {
+              echo ""
+              echo "## Source"
+              echo ""
+              echo "- Actor: @${GITHUB_ACTOR}"
+              echo "- Commit: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
+              echo "- Workflow: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            } >> container-scan-summary.md
+          fi
+          cat container-scan-summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "high=$high" >> "$GITHUB_OUTPUT"
+          echo "critical=$critical" >> "$GITHUB_OUTPUT"
+
+      - name: Archive container scan report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-scan-report
+          path: |
+            container-scan.sarif
+            container-scan-summary.md
+          if-no-files-found: error
+
+      - name: Comment on pull request
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('container-scan-summary.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(comment =>
+              comment.user.type === 'Bot' && comment.body.startsWith('# Container Scan Summary')
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Upload container SARIF
+        if: ${{ !cancelled() && steps.container-results.outcome == 'success' && needs.code-security.outputs.available == 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: container-scan.sarif
+          category: container-scan
+
+      - name: Fail on container vulnerabilities
+        if: ${{ !cancelled() && (steps.container-results.outputs.high != '0' || steps.container-results.outputs.critical != '0') && steps.container-results.outcome == 'success' }}
+        shell: bash
+        env:
+          HIGH: ${{ steps.container-results.outputs.high }}
+          CRITICAL: ${{ steps.container-results.outputs.critical }}
+        run: |
+          echo "::error::Container scan found ${CRITICAL} critical and ${HIGH} high fixable vulnerabilities."
+          exit 1
 
   dependency-review:
     name: Dependency Review
