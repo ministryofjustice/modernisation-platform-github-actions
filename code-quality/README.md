@@ -20,6 +20,12 @@ request, including the conventional GitHub Actions `on:` key that Yamllint's YAM
 Findings are uploaded as SARIF to the repository's GitHub Security tab, and the full MegaLinter
 report is attached to the run as an artifact.
 
+When GitHub reports that Advanced Security is unavailable, the workflow skips SARIF upload,
+CodeQL and dependency review, and emits a warning. MegaLinter still runs and its report remains
+available as an artifact. These checks resume automatically once code security is enabled.
+Unexpected availability-check errors fail the check rather than being treated as disabled security.
+Dependency review also requires the dependency graph to be enabled.
+
 On pull requests, most file-based MegaLinter checks run against files changed by the pull request.
 Checkov uses per-file mode so pull requests without IaC changes do not fail. Betterleaks is an
 exception: it runs in project mode, and `VALIDATE_ALL_CODEBASE: false` does not limit it to changed
@@ -161,5 +167,5 @@ narrow what the caller has:
 - `contents: write` — checkout and commit formatting fixes (`contents: read` is enough with `apply_fixes: false`)
 - `actions: read` — CodeQL analysis metadata
 - `issues: write` — MegaLinter pull request fix comments
-- `security-events: write` — SARIF upload
+- `security-events: write` — code-security availability check, CodeQL and SARIF upload
 - `pull-requests: write` — dependency review PR summary
