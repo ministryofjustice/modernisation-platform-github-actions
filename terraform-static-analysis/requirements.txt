@@ -1,2 +1,2 @@
-checkov==3.4.16
+checkov==3.4.17
 pycares<6
